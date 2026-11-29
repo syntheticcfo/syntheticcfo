@@ -81,7 +81,8 @@ _GEN_PROPS = {
                                         "workbooks and move the annotation layer out, so no column names a scheme "
                                         "on its own rows (the answer key still ships). On when omitted, the platform's "
                                         "default since engine 1.15.1; false asks for the annotated form, with the "
-                                        "annotations and the marker columns on the rows.")},
+                                        "annotations on the rows, each the note an ordinary row of its kind "
+                                        "carries, and since engine 1.17.0 the marker columns withheld there too.")},
     "blind_track": {"type": "integer", "enum": [0, 1],
                     "description": ("1 adds the blind evaluation track (Team plan and above): extra planted "
                                     "schemes whose answer key stays sealed outside the package, for the "

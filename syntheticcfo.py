@@ -48,7 +48,7 @@ import urllib.error as _uerr
 import urllib.request as _ureq
 from pathlib import Path as _Path
 
-__version__ = "0.2.3"
+__version__ = "0.2.4"
 __all__ = ["Client", "Job", "SyntheticCfoError", "main"]
 
 _DEFAULT_BASE = "https://app.syntheticcfo.com"
@@ -255,8 +255,9 @@ class Client:
                    out, so no column names a scheme on its own rows (the answer
                    key still ships in 01_Audit_Evidence). On by default, as on
                    the platform since engine 1.15.1; evaluation_mode=False asks
-                   for the annotated form, with the annotations and the marker
-                   columns on the rows
+                   for the annotated form: the annotations on the rows, each the
+                   note an ordinary row of its kind carries, and (since engine
+                   1.17.0) the marker columns withheld there too
         blind      add the blind evaluation track (Team plan and above): extra
                    schemes whose key stays sealed on the platform and is scored
                    there; evaluation mode stays on with it unless
@@ -674,8 +675,9 @@ def main(argv=None):
                          "still ships). The default, so the flag changes nothing")
     ev.add_argument("--annotated", action="store_const", const=False, dest="evaluation_mode",
                     help="the annotated form: evaluation mode off, so the expert "
-                         "annotations and the ground-truth marker columns stay on "
-                         "the rows")
+                         "annotations stay on the rows, each the note an ordinary "
+                         "row of its kind carries (the marker columns are withheld "
+                         "in both forms since engine 1.17.0)")
     saves(g)
 
     d = sub.add_parser("download",
