@@ -16,7 +16,7 @@ the hosted connector reads one of the signed-in account's own jobs (job_id).
 
 SERVER_NAME = "synthetic-cfo"
 SERVER_TITLE = "synthetic cfo"
-SERVER_VERSION = "1.3.0"
+SERVER_VERSION = "1.4.0"
 WEBSITE_URL = "https://syntheticcfo.com"
 ICON_BASE = "https://app.syntheticcfo.com/static/"
 ICONS = [{"src": ICON_BASE + "icon-%d.png" % s, "mimeType": "image/png", "sizes": ["%dx%d" % (s, s)]}
@@ -103,7 +103,7 @@ _GEN_PROPS = {
 # kept equal by tools/connector_tests.py)
 DELIVERABLE_KINDS = ("list", "brief", "audit_report", "answer_key_summary", "financial_statements",
                      "control_results", "tax_filing", "realism_report", "manifest", "certificate", "workbook",
-                     "archive_brief")
+                     "archive_brief", "database")
 
 # ---- what the read tools take to name a package ----
 _PACKAGE_DIR = {"type": "string", "description": "The package_dir returned by generate_dataset."}
@@ -244,6 +244,33 @@ def tool_definitions(remote=False):
             "annotations": _hints(True, True),
         },
         {
+            "name": "run_sql",
+            "title": "Query the database with SQL",
+            "description": ("Run one read-only SQL SELECT (SQLite dialect; WITH ... SELECT is fine) over a "
+                            "generated package's database, to group, join and aggregate: do two vendors share "
+                            "a bank account, what share of invoices post at a weekend, which payments have no "
+                            "invoice. With no sql it returns the schema: every table with its columns. Only "
+                            "reading is possible: a statement that writes, attaches a file or sets a PRAGMA is "
+                            "refused. At most 1,000 rows come back a call (default 100) and about 350,000 characters "
+                            "in all (truncated says more matched). Each statement runs in a process of its own "
+                            "with limits on memory (sorts and temporary tables included) and time, and one that "
+                            "passes the time limit is stopped. Dates are text: YYYYMMDD in SAP tables (the "
+                            "trial balance's As_At is YYYY-MM-DD), YYYY-MM-DD in Oracle tables."),
+            "inputSchema": {"type": "object", "properties": {
+                key: key_schema,
+                "sql": {"type": "string", "maxLength": 20000,
+                        "description": "One SELECT statement. Omit it to get the schema."},
+                "limit": {"type": "integer", "description": "Max rows to return (default 100, max 1000)."},
+                "leg": dict(_LEG, description=_LEG["description"] + (
+                    " Queries that leg's own database instead of the package's representative one."))},
+                "required": [key], "additionalProperties": False},
+            "outputSchema": _out({"columns": {"type": "array"}, "returned": {"type": "integer"},
+                                  "rows": {"type": "array", "items": {"type": "object"}},
+                                  "schema": {"type": "object"}, "truncated": {"type": "string"},
+                                  "timed_out": {"type": "boolean"}, "elapsed_ms": {"type": "integer"}}),
+            "annotations": _hints(True, True),
+        },
+        {
             "name": "reproduce",
             "title": "Reproduce a dataset",
             "description": ("Build a package again and report the engine version and the SHA-256 file "
@@ -269,8 +296,9 @@ def tool_definitions(remote=False):
             "description": ("Return one of a generated package's documents: the executive brief (the whitepaper "
                             "with the reproducibility certificate), the forensic audit report, the financial "
                             "statements with their workpaper, the control results, the answer-key summary, the tax "
-                            "filing, the realism report, a module manifest, one sheet of a source workbook, or a "
-                            "multi-leg archive's brief. The reply names the real files (PDF, XLSX, CSV or text) "
+                            "filing, the realism report, a module manifest, one sheet of a source workbook, the "
+                            "SQLite database file (kind database), or a multi-leg archive's brief. The reply "
+                            "names the real files (PDF, XLSX, CSV, SQLite or text) "
                             "with their type and size; on the hosted connector each comes with a download link "
                             "that lasts one hour and works only for the account's own dataset. It also carries a "
                             "short preview: a PDF's text, cut at a paragraph or sentence with an offset for the "

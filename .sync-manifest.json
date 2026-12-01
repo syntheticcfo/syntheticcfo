@@ -16,6 +16,7 @@
     "mcp_server/catalog.py",
     "mcp_server/requirements.txt",
     "mcp_server/server.py",
+    "mcp_server/sql_worker.py",
     "mcp_server/tools.py",
     "pyproject.toml",
     "server.json",

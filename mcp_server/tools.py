@@ -25,9 +25,12 @@ file as _layout.py and _labels.py, and _engine_module() loads the engine's copy
 when the engine is beside us and the shipped copy otherwise: one rule, not two.
 """
 import os
+import re
+import sys
 import csv
 import glob
 import json
+import time
 import sqlite3
 import tempfile
 import contextvars
@@ -486,11 +489,71 @@ def inspect_package(package_dir):
 
 
 def _find_db(pkg):
-    """The ONE database that represents the package (engine.layout.package_db)."""
-    return _layout().package_db(pkg)
+    """The ONE database that represents the package (engine.layout.package_db),
+    never one under a folder named with "_" or "." (the layout's fallback
+    would otherwise pick _sealed/adversary_truth.db in a folder that holds no
+    standard database)."""
+    return _visible_db(pkg, _layout().package_db(pkg))
+
+
+def _visible_db(pkg, db):
+    if not db or not pkg:
+        return db
+    if _hidden(db, pkg) or os.path.basename(db).startswith(("_", ".")):
+        return None
+    return db
 
 
 def _db_counts(db):
+    """{table: rows}. Counting a large database reads every page of it (about
+    50 seconds for a cold 300 MB file on a busy machine), so the counts come
+    from the package's facts record when it holds them for this file (engine
+    1.18.0 on), else from a cache beside the record kept by an earlier call,
+    else from counting, which is then cached."""
+    leg_dir = os.path.dirname(os.path.dirname(os.path.abspath(db)))
+    try:
+        st = os.stat(db)
+        stamp = [st.st_size, st.st_mtime_ns]
+    except OSError:
+        stamp = None
+    try:
+        with open(os.path.join(leg_dir, "_facts.json"), encoding="utf-8") as fh:
+            fdb = (json.load(fh) or {}).get("database") or {}
+        # a world's record names its file and folder; an archive's (an arc's
+        # or a group's root) names the file by its path from the archive root
+        # and lists its tables as [{name, rows, columns}]
+        rel = os.path.relpath(os.path.abspath(db), leg_dir).replace(os.sep, "/")
+        f = str(fdb.get("file") or "")
+        named = f == rel or (f == os.path.basename(db) and
+                             fdb.get("folder") in (None, os.path.basename(os.path.dirname(os.path.abspath(db)))))
+        tabs = fdb.get("tables")
+        if named and isinstance(tabs, list):
+            tabs = {str(x["name"]): x.get("rows") for x in tabs if isinstance(x, dict) and x.get("name")}
+        if named and isinstance(tabs, dict) and tabs:
+            return {str(k): v for k, v in tabs.items()}
+    except Exception:
+        pass
+    cache = os.path.join(leg_dir, "_table_counts.json")
+    try:
+        with open(cache, encoding="utf-8") as fh:
+            c = json.load(fh)
+        if c.get("file") == os.path.basename(db) and c.get("stamp") == stamp and isinstance(c.get("tables"), dict):
+            return c["tables"]
+    except Exception:
+        pass
+    counts = _count_rows(db)
+    if stamp is not None:
+        try:
+            tmp = cache + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump({"file": os.path.basename(db), "stamp": stamp, "tables": counts}, fh)
+            os.replace(tmp, cache)
+        except OSError:          # a package the reader may not write to: count again next time
+            pass
+    return counts
+
+
+def _count_rows(db):
     con = _connect(db)
     try:
         tables = [r[0] for r in con.execute(
@@ -524,7 +587,7 @@ def _summarise_package(pkg, deep=False):
     if legs:
         s["legs"] = []
         for label, d in legs:
-            ldb = L.package_db(d)
+            ldb = _visible_db(pkg, L.package_db(d))
             entry = {"leg": label, "path": _rel(d, pkg),
                      "database": _rel(ldb, pkg) if ldb else None}
             if ldb:
@@ -909,7 +972,7 @@ def read_table(package_dir, table, limit=50, where=None, leg=None, offset=0):
         if not d:
             return {"ok": False, "error": "unknown leg %r" % leg,
                     "available_legs": [label for label, _d in L.legs(pkg)]}
-        db = L.package_db(d)
+        db = _visible_db(pkg, L.package_db(d))
     else:
         db = _find_db(pkg)
     if not db:
@@ -967,6 +1030,281 @@ def read_table(package_dir, table, limit=50, where=None, leg=None, offset=0):
     if off + len(out) < matching:
         res["next_offset"] = off + len(out)
     return res
+
+
+# ---------------------------------------------------------------------------
+# run_sql  (read-only SQL over the package's database)
+# ---------------------------------------------------------------------------
+# read_table filters one table. An analyst's questions group, join and
+# aggregate (do two vendors share a bank account; what share of invoices post
+# at a weekend), so this tool runs one SELECT over the package's database.
+#
+# The statement runs in a process of its own (mcp_server/sql_worker.py), never
+# in the server: a review of 24 November 2026 measured that one in-process
+# statement building large values took the process to 6.3 GB, that one
+# expensive function on a long string ran for minutes between two checks of a
+# progress handler, and that one sort wrote about 2 GB of temporary files in
+# ten seconds. The worker caps its own address space, CPU time, file size and
+# open files before it opens the database, opens it read-only with no way to
+# attach another file, lets an authorizer allow only reading and functions,
+# stops at its deadline, and cuts the answer row by row at SQL_ROW_MAX rows
+# and SQL_BYTE_BUDGET characters. The caller kills it at the wall-clock limit
+# whatever it is doing, and gives it an environment with nothing in it but a
+# private temporary folder, which is removed afterwards.
+#
+# The sealed key of a blind package sits in another file (job_dir/_sealed/),
+# which no statement can reach: the database is chosen here, never by the
+# statement, a database under a folder named with "_" or "." is refused, and
+# the worker can attach nothing.
+SQL_ROW_DEFAULT = 100
+SQL_ROW_MAX = 1000
+SQL_MAX_CHARS = 20000
+CELL_CAP_SQL = 2000
+SQL_VALUE_BYTES = 1_000_000       # the longest string or blob a statement may build or read
+SQL_BYTE_BUDGET = 350_000         # the whole answer's rows, in characters of JSON
+SQL_COLUMNS = 200                 # the widest result a statement may return
+SQL_TIMEOUT_S = float(os.environ.get("SCFO_MCP_SQL_TIMEOUT_S", "10"))
+SQL_MEM_BYTES = int(float(os.environ.get("SCFO_MCP_SQL_MEM_MB", "512")) * 1024 * 1024)
+SQL_TEMP_BYTES = int(float(os.environ.get("SCFO_MCP_SQL_TEMP_MB", "256")) * 1024 * 1024)
+SQL_KILL_GRACE_S = 2.0            # the wall clock allows this much over the deadline before the kill
+_SQL_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sql_worker.py")
+_SQL_LEAD = re.compile(r"^(?:\s+|--[^\n]*(?:\n|$)|/\*.*?\*/)*", re.S)
+
+
+def _sql_schema(db):
+    """Every table and view with its columns, read on a plain read-only
+    connection here (PRAGMA is denied to a caller's statement)."""
+    from urllib.parse import quote
+    con = sqlite3.connect("file:%s?mode=ro" % quote(os.path.abspath(db)), uri=True)
+    out = {}
+    try:
+        for name, kind in con.execute("SELECT name, type FROM sqlite_master WHERE type IN ('table','view') "
+                                      "AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall():
+            try:
+                out[name] = [r[1] for r in con.execute('PRAGMA table_info("%s")' % name.replace('"', '""'))]
+            except sqlite3.Error:
+                out[name] = []
+    finally:
+        con.close()
+    return out
+
+
+def _hidden(path, pkg):
+    """True when path sits under a folder whose name starts with "_" or "."
+    (the sealed sidecar, the facts record, the platform's own scratch)."""
+    return any(part.startswith(("_", ".")) for part in _rel(path, pkg).split("/")[:-1])
+
+
+def sql_prepare(package_dir, sql=None, limit=None, leg=None, timeout_s=None):
+    """Everything run_sql does before its statement runs: the database, the
+    schema, the checks a statement must pass. Returns ("answer", payload)
+    when nothing needs to run (the schema, or a refusal), else ("run", job),
+    where job is what sql_run or sql_run_async hands the worker."""
+    L = _layout()
+    pkg = package_dir or ""
+    if not pkg or not os.path.isdir(pkg):
+        return "answer", {"ok": False, "error": "package_dir not found: %r" % package_dir}
+    if leg:
+        d = _leg_dir(pkg, leg)
+        if not d:
+            return "answer", {"ok": False, "error": "unknown leg %r" % leg,
+                              "available_legs": [label for label, _d in L.legs(pkg)]}
+        db = L.package_db(d)
+    else:
+        db = _find_db(pkg)
+    if not db or not os.path.isfile(db) or _hidden(db, pkg) or os.path.basename(db).startswith(("_", ".")):
+        return "answer", {"ok": False, "error": "no database found in this package"}
+    base = {"database": _rel(db, pkg),
+            "database_scope": ("the %s leg's own database" % str(leg).strip().upper()) if leg
+                              else _DB_SCOPE.get(L.shape(pkg), "")}
+    schema = _sql_schema(db)
+    if sql is None or not str(sql).strip():
+        return "answer", dict(base, ok=True, schema=schema, dialect="SQLite",
+                              note=("Pass sql with one SELECT statement. Dates in SAP tables are text YYYYMMDD "
+                                    "(the trial balance's As_At is YYYY-MM-DD) "
+                                    "and in Oracle tables text YYYY-MM-DD; strftime('%w', ...) needs the dashed "
+                                    "form, for example strftime('%w', substr(BUDAT,1,4)||'-'||substr(BUDAT,5,2)"
+                                    "||'-'||substr(BUDAT,7,2))."))
+    if not isinstance(sql, str):
+        return "answer", dict(base, ok=False, error="sql must be a string holding one SELECT statement")
+    if len(sql) > SQL_MAX_CHARS:
+        return "answer", dict(base, ok=False, error="the statement is longer than %d characters" % SQL_MAX_CHARS)
+    try:
+        sql.encode("utf-8")
+    except UnicodeEncodeError:
+        return "answer", dict(base, ok=False, error="the statement holds a character that is not valid text")
+    body = sql[_SQL_LEAD.match(sql).end():]
+    first = (re.match(r"[A-Za-z]+", body) or re.match("", "")).group(0).upper()
+    if first not in ("SELECT", "WITH", "VALUES"):
+        return "answer", dict(base, ok=False, error=("Only a read-only query runs here: one statement that "
+                                                     "begins with SELECT (or WITH ... SELECT). Nothing in a "
+                                                     "package can be changed."))
+    try:
+        lim = max(1, min(int(limit or SQL_ROW_DEFAULT), SQL_ROW_MAX))
+    except (TypeError, ValueError):
+        lim = SQL_ROW_DEFAULT
+    secs = SQL_TIMEOUT_S if timeout_s is None else max(0.05, min(float(timeout_s), SQL_TIMEOUT_S))
+    request = {"db": os.path.abspath(db), "sql": sql, "limit": lim, "cell_cap": CELL_CAP_SQL,
+               "byte_budget": SQL_BYTE_BUDGET, "timeout_s": secs, "value_bytes": SQL_VALUE_BYTES,
+               "sql_chars": SQL_MAX_CHARS, "columns": SQL_COLUMNS, "mem_bytes": SQL_MEM_BYTES,
+               "cpu_s": int(secs) + 2, "file_bytes": SQL_TEMP_BYTES, "open_files": 64}
+    return "run", {"base": base, "schema": schema, "db_dir": os.path.dirname(os.path.abspath(db)),
+                   "request": request, "limit": lim, "secs": secs, "wall_s": secs + SQL_KILL_GRACE_S}
+
+
+def _sql_env(tmp):
+    """The worker's whole environment: a private temporary folder for
+    SQLite's sort files and nothing of the server's (no key, no token)."""
+    env = {"SQLITE_TMPDIR": tmp, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp, "LC_ALL": "C.UTF-8"}
+    if os.name == "nt":            # Windows needs these to start a process at all
+        for k in ("SYSTEMROOT", "SYSTEMDRIVE", "PATH"):
+            if os.environ.get(k):
+                env[k] = os.environ[k]
+    return env
+
+
+def _sql_cmd():
+    return [sys.executable, "-I", _SQL_WORKER]
+
+
+def sql_finish(job, returncode, stdout, killed=False):
+    """The answer run_sql returns, from the worker's output."""
+    base, schema, lim, secs = job["base"], job["schema"], job["limit"], job["secs"]
+    stopped = dict(base, ok=False, timed_out=True,
+                   error=("The query was stopped after %g seconds. Narrow it: filter before joining, join "
+                          "on equal keys, or aggregate one table at a time." % secs))
+    if killed:
+        return stopped
+    try:
+        out = json.loads((stdout or b"").decode("utf-8") if isinstance(stdout, bytes) else (stdout or ""))
+    except Exception:
+        out = None
+    if not isinstance(out, dict):
+        if returncode is not None and returncode < 0:      # a signal: the CPU limit (SIGXCPU) or a kill
+            return stopped
+        if returncode == 1:              # Python itself ran out of room (MemoryError before the answer)
+            return dict(base, ok=False, error=("The query needed more memory than a query may use (%d MB). "
+                                               "Aggregate before you sort or join, or select fewer columns."
+                                               % (SQL_MEM_BYTES // (1024 * 1024))))
+        return dict(base, ok=False, error="The query stopped without an answer. Try a narrower query.")
+    if out.get("ok"):
+        rows = out.get("rows") or []
+        res = dict(base, ok=True, columns=out.get("columns") or [], returned=len(rows), rows=rows,
+                   elapsed_ms=out.get("elapsed_ms"), row_cap=lim)
+        if out.get("more"):
+            if out.get("cut_by") == "bytes":
+                res["truncated"] = ("The answer reached its size limit (about %d characters) after %d rows. Select "
+                                    "fewer or narrower columns, aggregate, or page with LIMIT and OFFSET inside "
+                                    "the statement." % (SQL_BYTE_BUDGET, len(rows)))
+            else:
+                res["truncated"] = ("More rows matched than the %d returned. Aggregate, add a WHERE, or page with "
+                                    "LIMIT and OFFSET inside the statement (at most %d rows a call)."
+                                    % (lim, SQL_ROW_MAX))
+        return res
+    kind, msg = out.get("kind"), str(out.get("error") or "")
+    msg = msg.replace(job.get("db_dir") or "\0", ".")
+    if kind == "timeout":
+        return stopped
+    if kind == "multi":
+        return dict(base, ok=False, error="one statement at a time: the text holds more than one")
+    if kind == "no_result":
+        return dict(base, ok=False, error="the statement returned no result set; only a SELECT runs here")
+    if kind == "denied":
+        return dict(base, ok=False, error=("That statement is not allowed: this tool only reads the package's "
+                                           "tables (no writes, ATTACH, PRAGMA or extensions)."))
+    if kind == "too_big":
+        return dict(base, ok=False, error=("A value or a result in that statement grew too large (values are "
+                                           "limited to %d bytes and results to %d columns). Aggregate to "
+                                           "numbers, or select fewer or shorter columns."
+                                           % (SQL_VALUE_BYTES, SQL_COLUMNS)))
+    if kind == "memory":
+        return dict(base, ok=False, error=("The query needed more memory than a query may use (%d MB, its "
+                                           "sorts and temporary tables included). Aggregate before you sort or "
+                                           "join, or select fewer columns." % (SQL_MEM_BYTES // (1024 * 1024))))
+    if kind == "tempspace":
+        return dict(base, ok=False, error=("The query needed more temporary space than a query may use (%d MB): "
+                                           "it sorted or grouped too much at once. Filter or aggregate first."
+                                           % (SQL_TEMP_BYTES // (1024 * 1024))))
+    out2 = dict(base, ok=False, error="SQL error: " + msg[:300])
+    if "no such table" in msg:
+        out2["available_tables"] = sorted(schema)
+    if "no such column" in msg:
+        out2["hint"] = "run_sql with no sql returns every table's columns"
+    return out2
+
+
+def sql_run(job):
+    """Run a prepared statement in the worker, waiting for it here."""
+    import shutil
+    import subprocess
+    tmp = tempfile.mkdtemp(prefix="scfo-sql-")
+    try:
+        try:
+            p = subprocess.run(_sql_cmd(), input=json.dumps(job["request"]).encode("utf-8"),
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=_sql_env(tmp),
+                               timeout=job["wall_s"], cwd=tmp)
+        except subprocess.TimeoutExpired:
+            return sql_finish(job, None, None, killed=True)
+        return sql_finish(job, p.returncode, p.stdout)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+async def sql_run_async(job):
+    """The same as sql_run, for an asyncio server: the worker is a child
+    process the event loop waits on, so no thread is held while it runs, and a
+    cancelled call kills the worker and waits for it to end before it returns,
+    so nothing keeps running after the caller has gone."""
+    import asyncio
+    import shutil
+    tmp = tempfile.mkdtemp(prefix="scfo-sql-")
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *_sql_cmd(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, env=_sql_env(tmp), cwd=tmp)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(json.dumps(job["request"]).encode("utf-8")),
+                                            timeout=job["wall_s"])
+        except asyncio.TimeoutError:
+            return sql_finish(job, None, None, killed=True)
+        return sql_finish(job, proc.returncode, out)
+    finally:
+        cancelled = None
+        try:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                # a second cancellation while the killed worker is reaped must
+                # neither leave it running nor skip the folder's removal: wait
+                # on until it has ended, then pass the cancellation on
+                while proc.returncode is None:
+                    try:
+                        await asyncio.shield(proc.wait())
+                    except asyncio.CancelledError as e:
+                        cancelled = e
+                    except Exception:
+                        break
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if cancelled is not None:
+            raise cancelled
+
+
+def run_sql(package_dir, sql=None, limit=None, leg=None, timeout_s=None):
+    """Run one read-only SELECT (or WITH ... SELECT) over the package's
+    database and return its rows. With no sql, the schema: every table with
+    its columns. The database is the one read_table reads (engine.layout's
+    choice; `leg` names a leg's own). Rows are capped at `limit` (default
+    SQL_ROW_DEFAULT, at most SQL_ROW_MAX) and the answer at SQL_BYTE_BUDGET
+    characters (`truncated` says more matched), and a statement that runs
+    past the time limit is stopped (the worker is killed)."""
+    kind, job = sql_prepare(package_dir, sql, limit, leg, timeout_s)
+    if kind == "answer":
+        return job
+    return sql_run(job)
 
 
 # ---------------------------------------------------------------------------
@@ -1075,13 +1413,14 @@ _COMPANION_FILES = {
 }
 DELIVERABLE_KINDS = ("list", "brief", "audit_report", "answer_key_summary", "financial_statements",
                      "control_results", "tax_filing", "realism_report", "manifest", "certificate", "workbook",
-                     "archive_brief")
+                     "archive_brief", "database")
 _WHAT = {"financial_statements": "financial statements", "audit_report": "forensic audit report",
          "brief": "executive brief", "control_results": "control matrix", "tax_filing": "tax filing",
          "realism_report": "realism report", "certificate": "reproducibility certificate",
          "answer_key_summary": "answer key", "manifest": "module manifests", "workbook": "source workbooks",
-         "archive_brief": "archive brief (a single world has none; its story is in the executive brief)"}
-FILE_TYPES = {".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain",
+         "archive_brief": "archive brief (a single world has none; its story is in the executive brief)",
+         "database": "SQLite database"}
+FILE_TYPES = {".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain", ".db": "application/vnd.sqlite3",
               ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
@@ -1273,6 +1612,10 @@ def _level_docs(pkg, d, leg_label):
     if keys:
         docs.append(dict(tag, kind="answer_key_summary", title="Answer-key summary (labelled records by "
                          "module, control and vector)", files=_files(pkg, *keys)))
+    dbp = _visible_db(pkg, _layout().package_db(d)) if (leg_label or not _legs(pkg)) else None
+    if dbp and os.path.isfile(dbp):
+        docs.append(dict(tag, kind="database", title="SQLite database (every table, for your own SQL)",
+                         files=_files(pkg, dbp)))
     for m in _manifests(d):
         docs.append(dict(tag, kind="manifest", module=m, title="Module manifest, %s" % m,
                          files=_files(pkg, os.path.join(d, _EVIDENCE, "Manifest_%s.pdf" % m))))
@@ -1306,6 +1649,11 @@ def _root_docs(pkg):
     if keys:
         docs.append({"kind": "answer_key_summary", "title": "Answer-key summary of the whole archive",
                      "files": _files(pkg, *keys)})
+    dbp = _find_db(pkg)
+    if dbp and os.path.isfile(dbp):
+        docs.append({"kind": "database", "title": "SQLite database of the whole archive (%s)"
+                     % _DB_SCOPE.get(_layout().shape(pkg), "the archive's database"),
+                     "files": _files(pkg, dbp)})
     return docs
 
 
@@ -1411,6 +1759,25 @@ def get_deliverable(package_dir, kind=None, workbook=None, sheet=None, module=No
             base["leg"] = label
         if note:
             base["leg_note"] = note
+        return base
+
+    if kind == "database":
+        if leg:
+            ld = _leg_dir(pkg, leg)
+            dbp = _visible_db(pkg, _layout().package_db(ld)) if ld else None
+        else:
+            dbp = _find_db(pkg)
+        if not dbp or not os.path.isfile(dbp):
+            return _missing(pkg, leg, _WHAT[kind])
+        base = {"ok": True, "kind": kind, "title": "SQLite database", "source": _rel(dbp, pkg),
+                "files": _files(pkg, dbp), "format": "sqlite",
+                "tables": _db_counts(dbp),
+                "note": ("The whole database as one SQLite file: open it with any SQLite client, or query it "
+                         "in place with run_sql.")}
+        if leg:
+            base["leg"] = str(leg).strip().upper()
+        elif _legs(pkg):
+            base["database_scope"] = _DB_SCOPE.get(_layout().shape(pkg), "")
         return base
 
     if kind == "archive_brief":

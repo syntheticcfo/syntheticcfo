@@ -45,6 +45,7 @@ _DISPATCH = {
     "read_table": lambda a: tools.read_table(
         a.get("package_dir"), a.get("table"), a.get("limit", 50), a.get("where"), a.get("leg"),
         a.get("offset", 0)),
+    "run_sql": lambda a: tools.run_sql(a.get("package_dir"), a.get("sql"), a.get("limit"), a.get("leg")),
     "reproduce": lambda a: tools.reproduce(a.get("config"), a.get("seed"), a.get("job_id")),
     "get_deliverable": lambda a: tools.get_deliverable(
         a.get("package_dir"), a.get("kind"), a.get("workbook"), a.get("sheet"), a.get("module"),
