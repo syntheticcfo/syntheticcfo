@@ -225,7 +225,8 @@ class Client:
         platform   SAP_ECC | SAP_S4HANA | ORACLE (aliases like "oracle" work),
                    or a combined environment, SAP_MIGRATION_PAIR or
                    INTERCOMPANY_GROUP, on the Team plan and above
-        modules    subset of P2P O2C CE R2R HR MM FA (default: the core four)
+        modules    subset of P2P O2C CE R2R HR MM FA (default: all seven,
+                   or every cycle your plan includes when you leave this out)
         rows       the scale: base transactions per cycle, the setting the
                    plans call rows (a generation parameter, not a count of the
                    rows the tables end up holding). Up to your plan's limit:
@@ -271,7 +272,6 @@ class Client:
         plat = _PLATFORM_ALIASES.get(str(platform).strip().lower(), platform)
         body = {
             "platform": plat,
-            "modules": list(modules) if modules else ["P2P", "O2C", "CE", "R2R"],
             "num_rows": int(rows) if rows else None,
             "industry": str(industry).upper(),
             "fraud_intensity": str(fraud).lower(),
@@ -284,11 +284,16 @@ class Client:
             "entropy_level": int(entropy),
             "blind_track": 1 if blind else 0,
             "foreign_currency_share": float(fx_share),
-            # on unless the caller says otherwise, the platform's default since
-            # engine 1.15.1 (until 0.2.3 the client sent it on only with the
-            # blind track); evaluation_mode=False is the annotated form
-            "evaluation_mode": True if evaluation_mode is None else bool(evaluation_mode),
         }
+        # omitted modules are the platform's default (all seven), held to the
+        # plan there: a free account then runs the core four, a paid account
+        # every cycle. Naming the list sends that list.
+        if modules:
+            body["modules"] = list(modules)
+        # on unless the caller says otherwise, the platform's default since
+        # engine 1.15.1 (until 0.2.3 the client sent it on only with the
+        # blind track); evaluation_mode=False is the annotated form
+        body["evaluation_mode"] = True if evaluation_mode is None else bool(evaluation_mode)
         # sent only when given: the platform's own defaults apply otherwise (a
         # null would be refused, where an absent field takes the default)
         if volume_tier is not None:
@@ -331,7 +336,7 @@ class Job:
         # that leaves one), or what a Reproduce builds and whether it counts
         # as a generation.
         self.accepted = dict(accepted or {})
-        self.notes = [str(self.accepted[k]) for k in ("size_note", "quota_note", "note")
+        self.notes = [str(self.accepted[k]) for k in ("size_note", "modules_note", "quota_note", "note")
                       if self.accepted.get(k)]
 
     def refresh(self):
@@ -642,7 +647,7 @@ def main(argv=None):
                         "work), or a combined environment, SAP_MIGRATION_PAIR or "
                         "INTERCOMPANY_GROUP, on the Team plan and above")
     g.add_argument("--modules", nargs="*", default=None, metavar="M",
-                   help="subset of %s (default: the core four)" % " ".join(MODULES))
+                   help="subset of %s (default: all seven, or every cycle your plan includes)" % " ".join(MODULES))
     g.add_argument("--rows", type=int, default=None,
                    help="the scale: base transactions per cycle, the setting the "
                         "plans call rows (not a count of the rows the tables end "

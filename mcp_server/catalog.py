@@ -36,7 +36,8 @@ _GEN_PROPS = {
                                  "INTERCOMPANY_GROUP are the two combined environments (Team plan and above).")},
     "modules": {"type": "array", "items": {"type": "string",
                 "enum": ["P2P", "O2C", "CE", "R2R", "HR", "MM", "FA"]},
-                "description": "Which business cycles to generate. Default the core four (P2P, O2C, CE, R2R)."},
+                "description": ("Which business cycles to generate. Default all seven "
+                                "(P2P, O2C, CE, R2R, HR, MM, FA), held to the cycles your plan includes.")},
     "industry": {"type": "string",
                  "enum": ["TMT", "PHARMA", "MANUFACTURING", "FINANCIAL_SERVICES", "RETAIL"]},
     "jurisdiction": {"type": "string",

@@ -70,7 +70,7 @@ and `reproduce` also take `--lab` and `--out`. `generate` also takes:
 | Option | What it sets |
 |---|---|
 | `--platform` | SAP_ECC (the default), SAP_S4HANA or ORACLE, plain words like oracle work; or a combined environment, SAP_MIGRATION_PAIR or INTERCOMPANY_GROUP, on the Team plan and above |
-| `--modules` | the cycles, any of P2P O2C CE R2R HR MM FA (default: the core four, P2P O2C CE R2R) |
+| `--modules` | the cycles, any of P2P O2C CE R2R HR MM FA (default: all seven, or every cycle your plan includes) |
 | `--industry` | TMT (the default), PHARMA, MANUFACTURING, FINANCIAL_SERVICES or RETAIL |
 | `--fraud` | none, low, medium (the default) or high |
 | `--rows` | the scale: base transactions per cycle, the setting the plans call rows (not a count of the rows the tables end up holding), up to your plan's limit (`syntheticcfo me` shows it). A value outside the platform's range is first brought into it; a value then above your plan's limit is refused with a message naming the limit. Left out, the world takes the standard volume; when your plan allows less, as the free plan does, it is sized at your plan's limit instead and the command prints the platform's note saying so |
