@@ -275,7 +275,7 @@ def tool_definitions(remote=False):
         {
             "name": "reproduce",
             "title": "Reproduce a dataset",
-            "description": ("Build a package again and report the engine version and the SHA-256 file "
+            "description": ("Make a package again and report the engine version and the SHA-256 file "
                             "hashes from its certificate. With the job_id of an earlier dataset it uses the "
                             "platform's Reproduce: free on the engine version of that job, and on "
                             "another engine version it counts as one new dataset on a metered plan. With a "
