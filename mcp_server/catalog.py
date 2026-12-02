@@ -22,10 +22,10 @@ ICON_BASE = "https://app.syntheticcfo.com/static/"
 ICONS = [{"src": ICON_BASE + "icon-%d.png" % s, "mimeType": "image/png", "sizes": ["%dx%d" % (s, s)]}
          for s in (48, 128, 256, 512)]
 INSTRUCTIONS = (
-    "synthetic cfo generates synthetic ERP datasets (SAP ECC, SAP S/4HANA, Oracle Cloud) from "
-    "accounting rules, with a ground-truth answer key of the fraud planted in them. Generation is "
-    "deterministic Python; no language model produces any financial value. list_capabilities "
-    "shows the accepted values and the account's plan limits. Generating uses the account's "
+    "synthetic cfo makes clean synthetic SAP and Oracle company books, with full ledgers, "
+    "subledgers and fraud schemes, for training and testing finance AI. The figures come from "
+    "accounting rules. No language model writes any financial value. list_capabilities "
+    "shows the accepted values and the account's plan limits. Creating a dataset uses the account's "
     "plan, and on the free plan each dataset counts against the monthly allowance.")
 
 # ---- generate_dataset's arguments (JSON Schema) ----
@@ -36,7 +36,7 @@ _GEN_PROPS = {
                                  "INTERCOMPANY_GROUP are the two combined environments (Team plan and above).")},
     "modules": {"type": "array", "items": {"type": "string",
                 "enum": ["P2P", "O2C", "CE", "R2R", "HR", "MM", "FA"]},
-                "description": ("Which business cycles to generate. Default all seven "
+                "description": ("Which business cycles to include. Default all seven "
                                 "(P2P, O2C, CE, R2R, HR, MM, FA), held to the cycles your plan includes.")},
     "industry": {"type": "string",
                  "enum": ["TMT", "PHARMA", "MANUFACTURING", "FINANCIAL_SERVICES", "RETAIL"]},
@@ -64,15 +64,15 @@ _GEN_PROPS = {
                                   "scale.")},
     "fiscal_year": {"type": "integer", "description": ("Fiscal year, 2023 to 2028. Default 2025. With num_years "
                                                        "above 1 it is the LAST year of the arc: num_years 3 and "
-                                                       "fiscal_year 2023 build FY2021, FY2022 and FY2023.")},
+                                                       "fiscal_year 2023 cover FY2021, FY2022 and FY2023.")},
     "num_years": {"type": "integer",
                   "description": ("1 for a single year; 2 to 5 for a multi-year fraud arc of consecutive years "
                                   "(Team plan and above; 3 at most on the intercompany group, one year on the "
                                   "migration pair).")},
     "seed": {"type": "integer",
              "description": ("Fix the seed: the same seed and configuration on the same engine version give "
-                             "identical tables, rows and answer key (on another engine version they can build "
-                             "a different dataset). Omit it for a fresh world.")},
+                             "identical tables, rows and answer key (on another engine version the tables can "
+                             "differ). Omit it for a fresh world.")},
     "company_code": {"type": "string",
                      "description": ("The SAP company code on every document: one to four letters or digits. "
                                      "Default the platform's own. The intercompany group keeps its "
@@ -85,7 +85,7 @@ _GEN_PROPS = {
                                         "annotations on the rows, each the note an ordinary row of its kind "
                                         "carries, and since engine 1.17.0 the marker columns withheld there too.")},
     "blind_track": {"type": "integer", "enum": [0, 1],
-                    "description": ("1 adds the blind evaluation track (Team plan and above): extra planted "
+                    "description": ("1 adds the blind evaluation track (Team plan and above): extra fraud "
                                     "schemes whose answer key stays sealed outside the package, for the "
                                     "platform's scoring. evaluation_mode stays on with it unless that is given as "
                                     "false. Default 0.")},
@@ -151,14 +151,15 @@ def tool_definitions(remote=False):
                    "visitor signs in first and comes back to it)" if remote
                    else "the folder the package was extracted to")
     gen_desc = (
-        "Generate a synthetic ERP dataset from accounting rules alone (no real company data; no language "
-        "model generates any financial value). The package has four layers: an executive brief, audit "
-        "evidence including a ground-truth fraud answer key, a SQLite database, and source workbooks that "
-        "mirror the real ERP tables. Uses the account's plan: on the free plan each dataset counts against "
-        "the monthly allowance. Returns the job id, the seed, a summary of the package and %s; a large "
-        "build that has not finished within the wait comes back with its job id and status running. The "
-        "same seed and configuration on the same engine version give identical tables, rows and answer "
-        "key." % where_files)
+        "Create a clean synthetic SAP or Oracle company, with full ledgers, subledgers and fraud "
+        "schemes, for training and testing finance AI. The figures come from accounting rules alone "
+        "(no real company data; no language model writes any financial value). The package has four "
+        "layers: an executive brief, audit evidence including a ground-truth fraud answer key, a SQLite "
+        "database, and source workbooks that mirror the real ERP tables. Uses the account's plan: on the "
+        "free plan each dataset counts against the monthly allowance. Returns the job id, the seed, a "
+        "summary of the package and %s; a large run that has not finished within the wait comes back "
+        "with its job id and status running. The same seed and configuration on the same engine version "
+        "give identical tables, rows and answer key." % where_files)
     defs = [
         {
             "name": "list_capabilities",
@@ -174,7 +175,7 @@ def tool_definitions(remote=False):
         },
         {
             "name": "generate_dataset",
-            "title": "Generate a dataset",
+            "title": "Create a dataset",
             "description": gen_desc,
             "inputSchema": {"type": "object", "properties": _GEN_PROPS, "additionalProperties": False},
             "outputSchema": _out({"job_id": {"type": "string"}, "status": {"type": "string"},
@@ -186,11 +187,11 @@ def tool_definitions(remote=False):
         {
             "name": "inspect_package",
             "title": "Inspect a package",
-            "description": ("Summarise a generated package: its shape (single world, multi-year arc, "
+            "description": ("Summarise a dataset: its shape (single world, multi-year arc, "
                             "intercompany group, group arc, migration pair) and legs, the database that "
                             "represents it with its tables and row counts, the fraud answer key broken down "
                             "by module, control and vector, the financial-statement headline and whether a "
-                            "tax filing shipped." + (" A dataset still building reports its status and "
+                            "tax filing shipped." + (" A dataset still in progress reports its status and "
                                                      "progress." if remote else "")),
             "inputSchema": {"type": "object", "properties": {key: key_schema},
                             "required": [key], "additionalProperties": False},
@@ -201,9 +202,9 @@ def tool_definitions(remote=False):
         {
             "name": "query_answer_key",
             "title": "Read the answer key",
-            "description": ("Return the ground-truth fraud labels of a package as rows, for building or "
+            "description": ("Return the ground-truth fraud labels of a package as rows, for training or "
                             "scoring a fraud detector. Each row names the module, control id, fraud vector, "
-                            "source table and the record id of one planted fraud. Optionally filtered by "
+                            "source table and the record id of one fraud scheme in the answer key. Optionally filtered by "
                             "module or control_id."),
             "inputSchema": {"type": "object", "properties": {
                 key: key_schema,
@@ -224,7 +225,7 @@ def tool_definitions(remote=False):
         {
             "name": "read_table",
             "title": "Read a table",
-            "description": ("Read rows from a named table in a generated package's database. An optional "
+            "description": ("Read rows from a named table in a dataset's database. An optional "
                             "filter via where: one condition {\"column\": \"...\", \"equals\": \"...\"} or "
                             "a list of them joined by AND, each with one of equals, not_equals, lt, lte, gt, "
                             "gte, like or in (a list). total_rows counts the rows the filter matches and "
@@ -248,7 +249,7 @@ def tool_definitions(remote=False):
             "name": "run_sql",
             "title": "Query the database with SQL",
             "description": ("Run one read-only SQL SELECT (SQLite dialect; WITH ... SELECT is fine) over a "
-                            "generated package's database, to group, join and aggregate: do two vendors share "
+                            "dataset's database, to group, join and aggregate: do two vendors share "
                             "a bank account, what share of invoices post at a weekend, which payments have no "
                             "invoice. With no sql it returns the schema: every table with its columns. Only "
                             "reading is possible: a statement that writes, attaches a file or sets a PRAGMA is "
@@ -276,11 +277,11 @@ def tool_definitions(remote=False):
             "title": "Reproduce a dataset",
             "description": ("Build a package again and report the engine version and the SHA-256 file "
                             "hashes from its certificate. With the job_id of an earlier dataset it uses the "
-                            "platform's Reproduce: free on the engine version that built that job, and on "
-                            "another engine version it counts as one generation on a metered plan. With a "
-                            "config and seed it is a new generation under the plan. The same seed and "
+                            "platform's Reproduce: free on the engine version of that job, and on "
+                            "another engine version it counts as one new dataset on a metered plan. With a "
+                            "config and seed it is a new dataset under the plan. The same seed and "
                             "configuration on the same engine version give identical tables, rows and "
-                            "answer key; on another engine version they can build a different dataset."),
+                            "answer key; on another engine version they can come out as a different dataset."),
             "inputSchema": {"type": "object", "properties": {
                 "job_id": {"type": "string", "description": "The job_id of an earlier dataset."},
                 "config": {"type": "object", "description": "The config object to reproduce."},
@@ -294,7 +295,7 @@ def tool_definitions(remote=False):
         {
             "name": "get_deliverable",
             "title": "Read a deliverable",
-            "description": ("Return one of a generated package's documents: the executive brief (the whitepaper "
+            "description": ("Return one of a dataset's documents: the executive brief (the whitepaper "
                             "with the reproducibility certificate), the forensic audit report, the financial "
                             "statements with their workpaper, the control results, the answer-key summary, the tax "
                             "filing, the realism report, a module manifest, one sheet of a source workbook, the "

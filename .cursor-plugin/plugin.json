@@ -2,7 +2,7 @@
   "name": "synthetic-cfo",
   "displayName": "synthetic cfo",
   "version": "1.4.0",
-  "description": "Generate synthetic SAP and Oracle ERP datasets with a ground-truth fraud answer key.",
+  "description": "Clean synthetic SAP and Oracle company books, with ledgers and fraud schemes, for finance AI.",
   "author": {
     "name": "synthetic cfo",
     "email": "info@syntheticcfo.com",

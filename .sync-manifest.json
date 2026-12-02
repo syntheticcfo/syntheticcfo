@@ -8,6 +8,7 @@
     "README.md",
     "assets/logo.png",
     "examples/quickstart.py",
+    "gemini-extension.json",
     "mcp_server/README.md",
     "mcp_server/__init__.py",
     "mcp_server/__main__.py",
