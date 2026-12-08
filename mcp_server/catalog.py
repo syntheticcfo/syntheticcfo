@@ -25,8 +25,13 @@ INSTRUCTIONS = (
     "synthetic cfo makes clean synthetic SAP and Oracle company books, with full ledgers, "
     "subledgers and fraud schemes, for training and testing finance AI. The figures come from "
     "accounting rules. No language model writes any financial value. list_capabilities "
-    "shows the accepted values and the account's plan limits. Creating a dataset uses the account's "
-    "plan, and on the free plan each dataset counts against the monthly allowance.")
+    "shows the accepted values, what this account's plan includes, and the plan ladder with each "
+    "plan's name, price, period and what it adds, from the live price list. It also gives the "
+    "pricing page, which is where an upgrade starts, and the security page. A refusal names the "
+    "plan that adds the missing feature and links that pricing page. Creating a dataset uses the "
+    "account's plan, and on the free plan each dataset counts against the monthly allowance. "
+    "Each dataset includes an answer key of the labelled fraud, a forensic audit report, a SOX "
+    "control matrix, financial statements and a whitepaper.")
 
 # ---- generate_dataset's arguments (JSON Schema) ----
 _GEN_PROPS = {
@@ -159,7 +164,11 @@ def tool_definitions(remote=False):
         "free plan each dataset counts against the monthly allowance. Returns the job id, the seed, a "
         "summary of the package and %s; a large run that has not finished within the wait comes back "
         "with its job id and status running. The same seed and configuration on the same engine version "
-        "give identical tables, rows and answer key." % where_files)
+        "give identical tables, rows and answer key. The package includes an answer key of the "
+        "labelled fraud, a forensic audit report, a SOX control matrix, financial statements and "
+        "a whitepaper, so a detector can be scored against known records. Blind evaluation, which "
+        "keeps further fraud cases out of the package, is a higher plan. list_capabilities names "
+        "the prices and which plan adds it." % where_files)
     defs = [
         {
             "name": "list_capabilities",
@@ -167,7 +176,12 @@ def tool_definitions(remote=False):
             "description": ("List the values generate_dataset accepts: ERP platforms and the combined "
                             "environments, business-cycle modules, industries, jurisdictions and regions, "
                             "fraud levels, volume tiers and size bands, and the limits of the signed-in "
-                            "account's plan."),
+                            "account's plan. On the hosted connector it also returns which cycles, years, "
+                            "scale and noise this plan includes, which plan adds each one it does not, "
+                            "and the public plan ladder with names, prices and periods. The pricing page "
+                            "is where an upgrade starts. The same reply says what an account can do with "
+                            "the answer key, the labelled fraud, the forensic audit report, the SOX "
+                            "control matrix, the financial statements, the whitepaper and blind evaluation."),
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             "outputSchema": _out({"platforms": {"type": "array"}, "modules": {"type": "array"},
                                   "plan": {"type": ["string", "null"]}}, required=()),
@@ -307,7 +321,9 @@ def tool_definitions(remote=False):
                             "next part, or a table's first rows. kind 'list' (the default) names every document "
                             "this package holds, with its files. On a multi-leg package with no leg named, the "
                             "certificate and the answer key are the archive's, and other documents come from the "
-                            "last leg, which the reply names."),
+                            "last leg, which the reply names. The forensic audit report, the SOX control matrix, "
+                            "the financial statements and the whitepaper sit with the answer key. The tax "
+                            "workbook and the treasury workbook are part of cash and the close, not extra cycles."),
             "inputSchema": {"type": "object", "properties": {
                 key: key_schema,
                 "kind": {"type": "string", "enum": list(DELIVERABLE_KINDS),

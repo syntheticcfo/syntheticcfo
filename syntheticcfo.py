@@ -171,7 +171,7 @@ class Client:
                               "at Account -> API access.")
         if e.code == 402:
             return (detail or "Your plan does not cover this request.") + \
-                   " Upgrade at https://app.syntheticcfo.com/request-access."
+                   " Upgrade at https://app.syntheticcfo.com/pricing#pricing."
         return detail or ("Request failed with HTTP %d." % e.code)
 
     def _save(self, path, dest, fallback_name):
