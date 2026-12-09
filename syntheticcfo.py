@@ -218,7 +218,7 @@ class Client:
                  fraud="medium", jurisdiction=None, region=None, seed=None,
                  years=1, entropy=0, blind=False, evaluation_mode=None,
                  size_band=None, fx_share=0.0, fiscal_year=2025,
-                 volume_tier=None, company_code=None,
+                 volume_tier=None, company_code=None, world_pack=None,
                  wait=False, poll_interval=3.0, quiet=False):
         """Start a generation and return the Job.
 
@@ -294,6 +294,10 @@ class Client:
         # engine 1.15.1 (until 0.2.3 the client sent it on only with the
         # blind track); evaluation_mode=False is the annotated form
         body["evaluation_mode"] = True if evaluation_mode is None else bool(evaluation_mode)
+        # omitted unless the caller asks. Off is the platform default, and a
+        # single year on one platform. Team and Enterprise.
+        if world_pack is not None:
+            body["world_pack"] = bool(world_pack)
         # sent only when given: the platform's own defaults apply otherwise (a
         # null would be refused, where an absent field takes the default)
         if volume_tier is not None:

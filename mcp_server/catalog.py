@@ -98,6 +98,10 @@ _GEN_PROPS = {
                       "description": ("Operational noise from 0 (none, the default) to 3: legitimate mess such as "
                                       "late reversals and duplicate vendor masters, labelled apart from the fraud "
                                       "answer key.")},
+    "world_pack": {"type": "boolean",
+                   "description": ("Add the company world folder and the grader index. Off when omitted. "
+                                   "Team plan and above. A single year on one platform. An arc, a group "
+                                   "and a migration pair leave it off.")},
     "foreign_currency_share": {"type": "number", "minimum": 0, "maximum": 1,
                                "description": ("The share of vendors and customers abroad, invoicing in their own "
                                                "currency: a fraction from 0 (the default) to 1. A region already "
@@ -109,7 +113,7 @@ _GEN_PROPS = {
 # kept equal by tools/connector_tests.py)
 DELIVERABLE_KINDS = ("list", "brief", "audit_report", "answer_key_summary", "financial_statements",
                      "control_results", "tax_filing", "realism_report", "manifest", "certificate", "workbook",
-                     "archive_brief", "database")
+                     "archive_brief", "database", "company_world", "world_links")
 
 # ---- what the read tools take to name a package ----
 _PACKAGE_DIR = {"type": "string", "description": "The package_dir returned by generate_dataset."}

@@ -232,6 +232,7 @@ def _generate_hosted(params):
                      seed=raw.get("seed"), years=int(raw.get("num_years") or 1),
                      entropy=int(raw.get("entropy_level") or 0), blind=bool(raw.get("blind_track")),
                      evaluation_mode=raw.get("evaluation_mode"),
+                     world_pack=raw.get("world_pack"),
                      size_band=raw.get("size_band"),
                      fx_share=float(raw.get("foreign_currency_share") or 0.0),
                      fiscal_year=int(raw.get("fiscal_year") or 2025),
@@ -391,7 +392,7 @@ _ALLOWED_KEYS = {"platform", "modules", "industry", "jurisdiction", "region",
                  "fraud_intensity", "num_rows", "volume_tier", "fiscal_year",
                  "num_years", "seed", "company_code", "size_band",
                  "entropy_level", "blind_track", "foreign_currency_share",
-                 "evaluation_mode"}
+                 "evaluation_mode", "world_pack"}
 
 
 def generate_dataset(params):
@@ -639,6 +640,13 @@ def _summarise_package(pkg, deep=False):
         s["facts_source"] = source
     elif source:
         s["facts_source"] = source
+    world = os.path.join(pkg, "04_Company_World")
+    link = os.path.join(pkg, "01_Audit_Evidence", "World_Links.csv")
+    s["world_pack"] = {
+        "present": os.path.isdir(world),
+        "files": sorted(n for n in os.listdir(world) if os.path.isfile(os.path.join(world, n))) if os.path.isdir(world) else [],
+        "links": os.path.isfile(link),
+    }
     return s
 
 
@@ -1413,14 +1421,17 @@ _COMPANION_FILES = {
 }
 DELIVERABLE_KINDS = ("list", "brief", "audit_report", "answer_key_summary", "financial_statements",
                      "control_results", "tax_filing", "realism_report", "manifest", "certificate", "workbook",
-                     "archive_brief", "database")
+                     "archive_brief", "database", "company_world", "world_links")
 _WHAT = {"financial_statements": "financial statements", "audit_report": "forensic audit report",
          "brief": "executive brief", "control_results": "control matrix", "tax_filing": "tax filing",
          "realism_report": "realism report", "certificate": "reproducibility certificate",
          "answer_key_summary": "answer key", "manifest": "module manifests", "workbook": "source workbooks",
          "archive_brief": "archive brief (a single world has none; its story is in the executive brief)",
-         "database": "SQLite database"}
-FILE_TYPES = {".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain", ".db": "application/vnd.sqlite3",
+         "database": "SQLite database",
+         "company_world": "company world folder",
+         "world_links": "company world grader index"}
+FILE_TYPES = {".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain", ".md": "text/markdown",
+              ".json": "application/json", ".db": "application/vnd.sqlite3",
               ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
@@ -1616,6 +1627,14 @@ def _level_docs(pkg, d, leg_label):
     if dbp and os.path.isfile(dbp):
         docs.append(dict(tag, kind="database", title="SQLite database (every table, for your own SQL)",
                          files=_files(pkg, dbp)))
+    world = os.path.join(d, "04_Company_World")
+    if os.path.isdir(world):
+        files = [os.path.join(world, n) for n in sorted(os.listdir(world))
+                 if os.path.isfile(os.path.join(world, n))]
+        docs.append(dict(tag, kind="company_world", title="Company world", files=_files(pkg, *files)))
+    links = os.path.join(d, _EVIDENCE, "World_Links.csv")
+    if os.path.isfile(links):
+        docs.append(dict(tag, kind="world_links", title="Company world grader index", files=_files(pkg, links)))
     for m in _manifests(d):
         docs.append(dict(tag, kind="manifest", module=m, title="Module manifest, %s" % m,
                          files=_files(pkg, os.path.join(d, _EVIDENCE, "Manifest_%s.pdf" % m))))
@@ -1760,6 +1779,34 @@ def get_deliverable(package_dir, kind=None, workbook=None, sheet=None, module=No
         if note:
             base["leg_note"] = note
         return base
+
+    if kind == "company_world":
+        loc = _locate(pkg, leg, lambda x: os.path.isdir(os.path.join(x, "04_Company_World")))
+        if loc is None:
+            return _missing(pkg, leg, _WHAT[kind])
+        d, label, note = loc
+        folder = os.path.join(d, "04_Company_World")
+        names = sorted(n for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n)))
+        paths = [os.path.join(folder, n) for n in names]
+        parts = []
+        for n in names:
+            if n.endswith(".md"):
+                parts.append(open(os.path.join(folder, n), encoding="utf-8").read())
+        base = {"ok": True, "kind": kind, "title": "Company world", "source": _rel(folder, pkg),
+                "files": _files(pkg, *paths), "documents": names}
+        base.update(_cap_text("\n".join(parts), offset))
+        return done(base, d, label, note)
+
+    if kind == "world_links":
+        loc = _locate(pkg, leg, lambda x: os.path.isfile(os.path.join(x, _EVIDENCE, "World_Links.csv")))
+        if loc is None:
+            return _missing(pkg, leg, _WHAT[kind])
+        d, label, note = loc
+        path = os.path.join(d, _EVIDENCE, "World_Links.csv")
+        base = {"ok": True, "kind": kind, "title": "Company world grader index", "source": _rel(path, pkg),
+                "files": _files(pkg, path)}
+        base.update(_csv_table(path, limit, offset))
+        return done(base, d, label, note)
 
     if kind == "database":
         if leg:
