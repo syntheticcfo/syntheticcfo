@@ -17,7 +17,7 @@ against the answer key, is at
 
 ## Hosted connector (no install)
 
-The same eight tools run on the platform itself at
+The same tools run on the platform itself at
 
 ```
 https://app.syntheticcfo.com/mcp
@@ -60,7 +60,7 @@ docker build -t syntheticcfo-mcp .
 docker run --rm -i -e SCFO_API_KEY syntheticcfo-mcp
 ```
 
-Set `SCFO_API_KEY` to generate. Without it the server still starts and lists its eight tools, and the tools that generate
+Set `SCFO_API_KEY` to generate. Without it the server still starts and lists its tools, and the tools that generate
 answer with an error asking for the key.
 
 ## Setup on any plan (three steps)
@@ -87,7 +87,7 @@ repository, or as a zip from https://app.syntheticcfo.com/sdk/mcp_server.zip
   "env": {"SCFO_API_KEY": "scfo_..."}}}}
 ```
 
-Restart the client and the eight tools appear. Generation runs on the platform
+Restart the client and the tools appear. Generation runs on the platform
 under your plan's limits; each package is downloaded to `SCFO_MCP_OUTPUT_DIR`
 (optional; default: a synthetic_cfo_mcp folder in your temp directory) and the
 tools work on the extracted files. Keep the key set: without it the tools that
@@ -164,6 +164,12 @@ not just eyeball the data.
   the certificate and the answer key are the archive's, and other documents
   come from the last leg, which the answer names. Reading a PDF's text needs
   the `pypdf` package (`pip install pypdf`); the hosted connector has it.
+
+Worlds, when the account has them, add five tools beside the dataset tools.
+`list_world_files`, `read_world_file`, `read_world_table` and `run_world_sql`
+take a `world:solve` key and read only the solver view. `get_world_grader`
+takes a `world:grade` key. A solve key is refused on the grader. The dataset
+tools are unchanged.
 
 ## Package shapes
 

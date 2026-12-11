@@ -2088,3 +2088,35 @@ def _md_table(t):
     if t.get("next_offset") is not None:
         out.append("Ask again with offset %d for more." % t["next_offset"])
     return "\n".join(out)
+
+
+def _world_tool(name, args):
+    """Stdio entry. The hosted connector calls engine.worlds.mcp_api with the signed-in account."""
+    try:
+        import app as appmod
+        from engine.worlds.mcp_api import invoke
+    except Exception:
+        return {"ok": False, "error": "Worlds tools are not available in this install."}
+    return invoke(
+        name, args or {}, user=None, data_dir=appmod.DATA_DIR, connect=appmod._db,
+        entitled=appmod._worlds_key_entitled, tier_of=appmod.worlds_tier_of, audit=appmod._worlds_audit)
+
+
+def list_world_files(args):
+    return _world_tool("list_world_files", args)
+
+
+def read_world_file(args):
+    return _world_tool("read_world_file", args)
+
+
+def read_world_table(args):
+    return _world_tool("read_world_table", args)
+
+
+def run_world_sql(args):
+    return _world_tool("run_world_sql", args)
+
+
+def get_world_grader(args):
+    return _world_tool("get_world_grader", args)

@@ -50,6 +50,11 @@ _DISPATCH = {
     "get_deliverable": lambda a: tools.get_deliverable(
         a.get("package_dir"), a.get("kind"), a.get("workbook"), a.get("sheet"), a.get("module"),
         a.get("limit"), a.get("offset"), a.get("leg")),
+    "list_world_files": lambda a: tools.list_world_files(a),
+    "read_world_file": lambda a: tools.read_world_file(a),
+    "read_world_table": lambda a: tools.read_world_table(a),
+    "run_world_sql": lambda a: tools.run_world_sql(a),
+    "get_world_grader": lambda a: tools.get_world_grader(a),
 }
 
 

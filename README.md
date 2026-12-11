@@ -178,7 +178,7 @@ docker build -t syntheticcfo-mcp .
 docker run --rm -i -e SCFO_API_KEY syntheticcfo-mcp
 ```
 
-Without a key the server still starts and lists its eight tools, and the tools
+Without a key the server still starts and lists its tools, and the tools
 that create a dataset answer with an error asking for `SCFO_API_KEY`.
 
 ## Plans

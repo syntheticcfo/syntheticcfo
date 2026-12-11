@@ -357,9 +357,70 @@ def tool_definitions(remote=False):
             "annotations": _hints(True, True),
         },
     ]
+    defs.extend(_WORLD_TOOLS)
     for d in defs:
         d["annotations"] = dict(d["annotations"], title=d["title"])
     return defs
+
+
+_WORLD_KEY = {"type": "string", "description": "A world:solve or world:grade key issued for this account."}
+_WORLD_ID = {"type": "string", "description": "The world id returned when the world was created."}
+
+
+def _world_tool(name, title, description, props, required):
+    return {
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": {"type": "object", "properties": props, "required": required,
+                         "additionalProperties": False},
+        "outputSchema": _out({"world_id": {"type": "string"}, "files": {"type": "array"},
+                              "path": {"type": "string"}, "text": {"type": "string"},
+                              "columns": {"type": "array"}, "rows": {"type": "array"},
+                              "schema": {"type": "object"}, "table": {"type": "string"}}),
+        "annotations": _hints(True, True),
+    }
+
+
+_WORLD_TOOLS = [
+    _world_tool(
+        "list_world_files", "List world files",
+        "List the solver files of one world. Requires a world:solve key. Paths are under world/. "
+        "Grader files are not listed.",
+        {"key": _WORLD_KEY, "world_id": _WORLD_ID}, ["key", "world_id"]),
+    _world_tool(
+        "read_world_file", "Read a world file",
+        "Read one solver file from a world. Requires a world:solve key. The path is relative to world/. "
+        "A grader path is not opened.",
+        {"key": _WORLD_KEY, "world_id": _WORLD_ID,
+         "path": {"type": "string", "description": "Path under world/, such as tasks/W1/prompt.md."}},
+        ["key", "world_id", "path"]),
+    _world_tool(
+        "read_world_table", "Read a world table",
+        "Read rows from the solver view of the world ledger. Overlay journal lines are ordinary rows. "
+        "Requires a world:solve key. Grader columns are not in this view.",
+        {"key": _WORLD_KEY, "world_id": _WORLD_ID,
+         "table": {"type": "string"},
+         "limit": {"type": "integer"},
+         "offset": {"type": "integer"}},
+        ["key", "world_id", "table"]),
+    _world_tool(
+        "run_world_sql", "Query a world ledger",
+        "Run one read-only SQL SELECT over the solver view of the world ledger. With no sql, the schema "
+        "is returned. Requires a world:solve key. A statement that writes, attaches a file, or names the "
+        "grader is refused.",
+        {"key": _WORLD_KEY, "world_id": _WORLD_ID,
+         "sql": {"type": "string", "maxLength": 20000},
+         "limit": {"type": "integer"}},
+        ["key", "world_id"]),
+    _world_tool(
+        "get_world_grader", "Read the world grader",
+        "Read the grader for one world. Requires a world:grade key on a paid tier. A world:solve key is "
+        "refused and no grader file is opened. With no path, the file names are returned under _grader/.",
+        {"key": _WORLD_KEY, "world_id": _WORLD_ID,
+         "path": {"type": "string", "description": "Optional path under the grader, such as tasks/W1/task.json."}},
+        ["key", "world_id"]),
+]
 
 
 TOOL_NAMES = tuple(d["name"] for d in tool_definitions())
