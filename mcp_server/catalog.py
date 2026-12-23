@@ -358,6 +358,7 @@ def tool_definitions(remote=False):
         },
     ]
     defs.extend(_WORLD_TOOLS)
+    defs.extend(_fs_world_tools())
     for d in defs:
         d["annotations"] = dict(d["annotations"], title=d["title"])
     return defs
@@ -421,6 +422,40 @@ _WORLD_TOOLS = [
          "path": {"type": "string", "description": "Optional path under the grader, such as tasks/W1/task.json."}},
         ["key", "world_id"]),
 ]
+
+
+
+def _fs_world_tools():
+    """The financial statements tool of a world, listed only while SCFO_WORLDS_FS is on (read from the environment,
+    as the platform reads it: 1, true, yes or on), so with the flag off the catalog is the one above."""
+    import os
+    if str(os.environ.get("SCFO_WORLDS_FS") or "").strip().lower() not in ("1", "true", "yes", "on"):
+        return []
+    tool = _world_tool(
+        "worlds_financial_statements", "Read a world's financial statements",
+        "Read the financial statements of one world, compiled from its ledger: profit or loss, other "
+        "comprehensive income, financial position, changes in equity and cash flows, with the tie-out of every "
+        "invariant, the coverage list and the drafts notice. Requires a world:grade key on a paid tier (the "
+        "statements show the task postings beside the base ledger, so a world:solve key is refused). Amounts are "
+        "integer minor units. part summary (default) gives every statement; statement gives one; pack gives the "
+        "whole pack (fs_pack.v2); lines gives one account's journal lines.",
+        {"key": _WORLD_KEY, "world_id": _WORLD_ID,
+         "framework": {"type": "string", "enum": ["ifrs", "ifrs18", "us_gaap", "both"],
+                       "description": "ifrs (IAS 1), ifrs18 (IFRS 18 early adopted), us_gaap, or both with the "
+                                      "framework bridge. Default the world's own framework."},
+         "part": {"type": "string", "enum": ["summary", "statement", "pack", "lines"],
+                  "description": "What to return. Default summary."},
+         "statement": {"type": "string", "enum": ["sopl", "oci", "sofp", "soce", "socf"],
+                       "description": "For part statement: which statement."},
+         "account": {"type": "string", "description": "For part lines: the account whose journal lines to read."}},
+        ["key", "world_id"])
+    tool["outputSchema"] = _out({"world_id": {"type": "string"}, "framework": {"type": "string"},
+                                 "status": {"type": "string"}, "currency": {"type": "string"},
+                                 "statements": {"type": "object"}, "tieout": {"type": "object"},
+                                 "coverage": {"type": "array"}, "drafts": {"type": "boolean"},
+                                 "drafts_notice": {"type": "string"}, "rows": {"type": "array"},
+                                 "lines": {"type": "array"}, "bridge": {"type": "object"}})
+    return [tool]
 
 
 TOOL_NAMES = tuple(d["name"] for d in tool_definitions())

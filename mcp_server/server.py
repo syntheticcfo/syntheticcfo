@@ -56,6 +56,9 @@ _DISPATCH = {
     "run_world_sql": lambda a: tools.run_world_sql(a),
     "get_world_grader": lambda a: tools.get_world_grader(a),
 }
+# the financial statements tool, while SCFO_WORLDS_FS lists it (catalog._fs_world_tools)
+if "worlds_financial_statements" in catalog.TOOL_NAMES:
+    _DISPATCH["worlds_financial_statements"] = lambda a: tools.worlds_financial_statements(a)
 
 
 def _local_paths(payload, pkg):

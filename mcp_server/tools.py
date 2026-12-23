@@ -2120,3 +2120,7 @@ def run_world_sql(args):
 
 def get_world_grader(args):
     return _world_tool("get_world_grader", args)
+
+
+def worlds_financial_statements(args):
+    return _world_tool("worlds_financial_statements", args)
