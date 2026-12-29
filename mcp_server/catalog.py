@@ -453,7 +453,7 @@ def _fs_world_tools():
                                  "status": {"type": "string"}, "currency": {"type": "string"},
                                  "statements": {"type": "object"}, "tieout": {"type": "object"},
                                  "coverage": {"type": "array"}, "drafts": {"type": "boolean"},
-                                 "drafts_notice": {"type": "string"}, "rows": {"type": "array"},
+                                 "basis": {"type": "string"}, "rows": {"type": "array"},
                                  "lines": {"type": "array"}, "bridge": {"type": "object"}})
     return [tool]
 
